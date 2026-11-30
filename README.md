@@ -49,7 +49,7 @@ Double-click `build.bat` (needs Python 3.10+). It creates:
 - `dist\Zevo-Portable.exe`, the single-file version
 - `dist\Zevo-Setup-x.y.z.exe`, the installer, if [Inno Setup 6](https://jrsoftware.org/isdl.php) is installed
 
-GitHub Actions (`.github/workflows/build.yml`) builds and self-tests the same files on every push. Pushing a tag such as `v1.0.1` publishes a Release.
+GitHub Actions (`.github/workflows/build.yml`) builds and self-tests the same files on every push to `main`, and publishes them as the Release for the version in `zevo/__init__.py`. Bump that version to make a new Release.
 
 ## How it works
 
