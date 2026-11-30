@@ -52,3 +52,12 @@ def test_rotation_matrices_cover_rect():
 def test_natural_sort_matches_explorer():
     names = ["img10.jpg", "img2.jpg", "IMG1.png", "img2 (1).jpg", "a.jpg"]
     assert sorted(names, key=E.natural_key) == ["a.jpg", "IMG1.png", "img2 (1).jpg", "img2.jpg", "img10.jpg"]
+
+
+def test_version_compare():
+    from zevo.updater import is_newer
+
+    assert is_newer("1.1.0", "1.0.1")
+    assert is_newer("v2.0", "1.9.9")
+    assert not is_newer("1.0.1", "1.0.1")
+    assert not is_newer("1.0.0", "1.0.1")

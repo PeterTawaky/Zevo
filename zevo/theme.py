@@ -28,6 +28,18 @@ QLabel#quality {{
     color: {GREEN}; background: rgba(87,188,125,0.10);
     border: 1px solid rgba(87,188,125,0.35); border-radius: 8px; padding: 8px;
 }}
+QFrame#updateBanner {{ background: {GREEN}; }}
+QLabel#bannerText {{ color: {MIDNIGHT}; font-weight: 700; }}
+QPushButton#bannerPrimary {{
+    background: {MIDNIGHT}; color: {MIST}; border: none; font-weight: 700; padding: 6px 14px;
+}}
+QPushButton#bannerPrimary:hover {{ background: {MIDNIGHT_3}; }}
+QPushButton#bannerButton {{
+    background: transparent; color: {MIDNIGHT}; border: 1px solid {MIDNIGHT}; padding: 6px 12px;
+}}
+QPushButton#bannerButton:hover {{ background: rgba(15,27,41,0.12); }}
+QFrame#updateBanner QProgressBar {{ background: rgba(15,27,41,0.25); }}
+QFrame#updateBanner QProgressBar::chunk {{ background: {MIDNIGHT}; }}
 QFrame#panel {{ background: {MIDNIGHT_2}; border: 1px solid {MIDNIGHT_3}; border-radius: 12px; }}
 
 QPushButton {{

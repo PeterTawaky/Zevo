@@ -8,6 +8,7 @@ import sys
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import (
+    QSettings, QTimer,
     QObject, QPointF, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool, QUrl, Signal,
 )
 from PySide6.QtGui import (
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import engine as E
+from . import updater as U
 from . import theme as T
 
 PREVIEW_MAX = 1600  # px, long side of the in-memory preview image
@@ -99,6 +101,36 @@ class ExportWorker(QThread):
                 cancelled=lambda: self._cancel,
             )
             self.finished_ok.emit(self.path, n)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class UpdateCheck(QThread):
+    found = Signal(object)
+
+    def run(self):
+        try:
+            rel = U.check_for_update()
+        except Exception:
+            rel = None  # offline or GitHub unreachable: stay quiet
+        if rel:
+            self.found.emit(rel)
+
+
+class UpdateDownload(QThread):
+    progress = Signal(int, int)
+    done = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, url):
+        super().__init__()
+        self.url = url
+        self._cancel = False
+
+    def run(self):
+        try:
+            path = U.download(self.url, lambda d, t: self.progress.emit(d, t), lambda: self._cancel)
+            self.done.emit(path)
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -294,6 +326,7 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addWidget(self._build_header())
+        outer.addWidget(self._build_update_banner())
 
         body = QHBoxLayout()
         body.setContentsMargins(16, 16, 16, 12)
@@ -309,8 +342,133 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.progress)
         self._build_actions()
         self._refresh()
+        self._update_release = None
+        self._update_check = None
+        self._update_dl = None
+        QTimer.singleShot(1500, self.check_for_updates)
 
     # ---- layout builders -------------------------------------------------
+    def _build_update_banner(self):
+        self.banner = QFrame()
+        self.banner.setObjectName("updateBanner")
+        h = QHBoxLayout(self.banner)
+        h.setContentsMargins(20, 8, 20, 8)
+        self.banner_text = QLabel("")
+        self.banner_text.setObjectName("bannerText")
+        h.addWidget(self.banner_text, 1)
+        self.banner_progress = QProgressBar()
+        self.banner_progress.setMaximumWidth(200)
+        self.banner_progress.hide()
+        h.addWidget(self.banner_progress)
+        self.btn_update = QPushButton("Update now")
+        self.btn_update.setObjectName("bannerPrimary")
+        self.btn_update.clicked.connect(self.start_update)
+        self.btn_notes = QPushButton("What's new")
+        self.btn_notes.setObjectName("bannerButton")
+        self.btn_notes.clicked.connect(
+            lambda: self._update_release and QDesktopServices.openUrl(QUrl(self._update_release.page_url))
+        )
+        self.btn_skip = QPushButton("Skip this version")
+        self.btn_skip.setObjectName("bannerButton")
+        self.btn_skip.clicked.connect(self.skip_update)
+        self.btn_later = QPushButton("Later")
+        self.btn_later.setObjectName("bannerButton")
+        self.btn_later.clicked.connect(self.banner_hide)
+        for b in (self.btn_update, self.btn_notes, self.btn_skip, self.btn_later):
+            b.setCursor(Qt.PointingHandCursor)
+            h.addWidget(b)
+        self.banner.hide()
+        return self.banner
+
+    # ---- updates ---------------------------------------------------------
+    def check_for_updates(self):
+        self._update_check = UpdateCheck(self)
+        self._update_check.found.connect(self._on_update_found)
+        self._update_check.start()
+
+    def _on_update_found(self, rel):
+        if QSettings("Zevo", "Zevo").value("skipVersion", "") == rel.version:
+            return
+        self._update_release = rel
+        self.banner_text.setText(
+            f"Zevo {rel.version} is available. You have {__version__}."
+        )
+        self.btn_update.setText("Update now" if U.is_installed_build() and rel.setup_url else "Download")
+        self.banner.show()
+
+    def banner_hide(self):
+        if self._update_dl is not None:
+            self._update_dl._cancel = True
+        self.banner.hide()
+
+    def skip_update(self):
+        if self._update_release:
+            QSettings("Zevo", "Zevo").setValue("skipVersion", self._update_release.version)
+        self.banner.hide()
+
+    def start_update(self):
+        rel = self._update_release
+        if rel is None:
+            return
+        if not (U.is_installed_build() and rel.setup_url):
+            # portable copy or running from source: open the download page
+            QDesktopServices.openUrl(QUrl(rel.page_url))
+            return
+        if self.worker is not None:
+            QMessageBox.information(self, "Update", "Please wait for the export to finish first.")
+            return
+        self.btn_update.setEnabled(False)
+        self.btn_skip.hide()
+        self.btn_notes.hide()
+        self.btn_later.setText("Cancel")
+        self.banner_text.setText(f"Downloading Zevo {rel.version}…")
+        self.banner_progress.setRange(0, 0)
+        self.banner_progress.show()
+        self._update_dl = UpdateDownload(rel.setup_url)
+        self._update_dl.progress.connect(self._on_update_progress)
+        self._update_dl.done.connect(self._on_update_downloaded)
+        self._update_dl.failed.connect(self._on_update_failed)
+        self._update_dl.start()
+
+    def _on_update_progress(self, done, total):
+        if total:
+            self.banner_progress.setRange(0, total)
+            self.banner_progress.setValue(done)
+            self.banner_text.setText(
+                f"Downloading Zevo {self._update_release.version}… {done / 1048576:.0f} of {total / 1048576:.0f} MB"
+            )
+
+    def _reset_banner(self):
+        self._update_dl = None
+        self.banner_progress.hide()
+        self.btn_update.setEnabled(True)
+        self.btn_skip.show()
+        self.btn_notes.show()
+        self.btn_later.setText("Later")
+
+    def _on_update_failed(self, msg):
+        self._reset_banner()
+        if "cancelled" in msg.lower():
+            return
+        self.banner.show()
+        self.banner_text.setText(f"Update download failed: {msg}")
+
+    def _on_update_downloaded(self, path):
+        self.banner_text.setText("Installing the update. Zevo will reopen in a moment…")
+        if self.items and QMessageBox.question(
+            self, "Install update",
+            "Zevo needs to close to install the update. Your current pages will be cleared. Continue?",
+        ) != QMessageBox.Yes:
+            self._reset_banner()
+            self.banner_text.setText(f"Zevo {self._update_release.version} is downloaded. Click Update now when you're ready.")
+            return
+        try:
+            U.launch_installer(path)
+        except Exception as exc:
+            self._on_update_failed(str(exc))
+            return
+        QApplication.instance().quit()
+
     def _build_header(self):
         w = QWidget()
         w.setObjectName("header")

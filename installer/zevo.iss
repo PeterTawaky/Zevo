@@ -20,6 +20,8 @@ UninstallDisplayIcon={app}\Zevo.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=force
+RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -35,4 +37,4 @@ Name: "{group}\Uninstall Zevo"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Zevo"; Filename: "{app}\Zevo.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Zevo.exe"; Description: "Launch Zevo"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Zevo.exe"; Description: "Launch Zevo"; Flags: nowait postinstall
