@@ -1,0 +1,79 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(python -c 'import zevo; print(zevo.__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: Build app (folder + portable exe)
+        run: |
+          $common = @('--noconfirm','--windowed','--icon','assets\icon.ico','--add-data','assets;assets','--collect-all','pillow_heif','--exclude-module','tkinter')
+          pyinstaller @common --name Zevo main.py
+          pyinstaller @common --onefile --name Zevo-Portable main.py
+
+      - name: Self-test the packaged exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\Zevo\Zevo.exe -ArgumentList '--selftest','selftest.log' -Wait -PassThru
+          Get-Content selftest.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $p = Start-Process -FilePath dist\Zevo-Portable.exe -ArgumentList '--selftest','selftest2.log' -Wait -PassThru
+          Get-Content selftest2.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.ver.outputs.version }}" installer\zevo.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zevo-${{ steps.ver.outputs.version }}-windows
+          path: |
+            dist/Zevo-Setup-*.exe
+            dist/Zevo-Portable.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Zevo ${{ github.ref_name }}
+          files: |
+            dist/Zevo-Setup-*.exe
+            dist/Zevo-Portable.exe
+          body: |
+            **Zevo-Setup-${{ steps.ver.outputs.version }}.exe**: installer (Start menu + desktop shortcut, no admin needed).
+            **Zevo-Portable.exe**: single file, no install. Starts a little slower.
