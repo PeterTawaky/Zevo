@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, List, Optional, Tuple
 
@@ -124,6 +125,12 @@ class Layout:
     box: Tuple[float, float, float, float]  # x, y, w, h: area inside margins
     img: Tuple[float, float, float, float]  # x, y, w, h: displayed image rect
     rotation: int  # total clockwise rotation applied to the base image
+
+
+def natural_key(path: str):
+    """Sort key matching Windows Explorer's name order: img2 < img10."""
+    name = os.path.basename(path).casefold()
+    return [(0, int(t), t) if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", name) if t]
 
 
 # --------------------------------------------------------------------------

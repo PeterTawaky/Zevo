@@ -34,6 +34,7 @@ QPushButton {{
     background: {MIDNIGHT_3}; border: 1px solid {STEEL}; border-radius: 8px;
     padding: 7px 14px;
 }}
+QPushButton::menu-indicator {{ image: none; width: 0; }}
 QPushButton:hover {{ border-color: {GREEN}; }}
 QPushButton:pressed {{ background: {MIDNIGHT}; }}
 QPushButton:disabled {{ color: {STEEL}; border-color: {MIDNIGHT_3}; }}

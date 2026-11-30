@@ -17,7 +17,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMessageBox, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QMenu, QMessageBox, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from . import __version__
@@ -335,12 +335,22 @@ class MainWindow(QMainWindow):
 
         self.btn_add = QPushButton("＋  Add images")
         self.btn_add.clicked.connect(self.add_dialog)
+        self.btn_sort = QPushButton("Sort ▾")
+        self.btn_sort.setToolTip("Reorder all pages")
+        sort_menu = QMenu(self.btn_sort)
+        for label, mode in (
+            ("Name (A → Z)", "name"), ("Name (Z → A)", "name_desc"),
+            ("Date modified (oldest first)", "mtime"), ("Date modified (newest first)", "mtime_desc"),
+            ("Reverse current order", "reverse"),
+        ):
+            sort_menu.addAction(label, lambda m=mode: self.sort_pages(m))
+        self.btn_sort.setMenu(sort_menu)
         self.btn_clear = QPushButton("Clear all")
         self.btn_clear.clicked.connect(self.clear_all)
         self.btn_export = QPushButton("Export PDF")
         self.btn_export.setObjectName("primary")
         self.btn_export.clicked.connect(self.export_pdf)
-        for b in (self.btn_add, self.btn_clear, self.btn_export):
+        for b in (self.btn_add, self.btn_sort, self.btn_clear, self.btn_export):
             b.setCursor(Qt.PointingHandCursor)
             lay.addWidget(b)
         return w
@@ -515,11 +525,15 @@ class MainWindow(QMainWindow):
         expanded = []
         for p in paths:
             if os.path.isdir(p):
-                for name in sorted(os.listdir(p)):
+                for name in os.listdir(p):
                     if os.path.splitext(name)[1].lower().lstrip(".") in E.FILE_FILTER_EXTS:
                         expanded.append(os.path.join(p, name))
             else:
                 expanded.append(p)
+        # Windows' file dialog and Explorer drags hand files over in click
+        # order, not in the order shown. Use Explorer's name order instead
+        # (img2 before img10) so pages come in the order the folder shows.
+        expanded.sort(key=E.natural_key)
         errors, first_new = [], None
         for path in expanded:
             try:
@@ -544,6 +558,35 @@ class MainWindow(QMainWindow):
             self.list.setCurrentItem(first_new)
         if errors:
             QMessageBox.warning(self, "Some files could not be opened", "\n".join(errors[:15]))
+        self._refresh()
+
+    def sort_pages(self, mode: str):
+        current = self.list.currentItem()
+        selected = set(id(li) for li in self.list.selectedItems())
+        rows = [self.list.takeItem(0) for _ in range(self.list.count())]
+
+        def item_of(li):
+            return self.items[li.data(Qt.UserRole)]
+
+        def mtime(li):
+            try:
+                return os.path.getmtime(item_of(li).path)
+            except OSError:
+                return 0.0
+
+        if mode.startswith("name"):
+            rows.sort(key=lambda li: (E.natural_key(item_of(li).path), item_of(li).frame),
+                      reverse=mode.endswith("desc"))
+        elif mode.startswith("mtime"):
+            rows.sort(key=lambda li: (mtime(li), item_of(li).frame), reverse=mode.endswith("desc"))
+        elif mode == "reverse":
+            rows.reverse()
+        for li in rows:
+            self.list.addItem(li)
+        if current is not None:
+            self.list.setCurrentItem(current)
+        for li in rows:
+            li.setSelected(id(li) in selected or li is current)
         self._refresh()
 
     def remove_selected(self):
@@ -701,6 +744,7 @@ class MainWindow(QMainWindow):
         self.count_label.setText(f"{n} page{'s' if n != 1 else ''}" if n else "")
         self.btn_export.setEnabled(n > 0 and self.worker is None)
         self.btn_clear.setEnabled(n > 0)
+        self.btn_sort.setEnabled(n > 1)
         has_sel = bool(self.selected_keys())
         for b in (self.btn_up, self.btn_down, self.btn_remove):
             b.setEnabled(has_sel)

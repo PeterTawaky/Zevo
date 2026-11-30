@@ -47,3 +47,8 @@ def test_rotation_matrices_cover_rect():
         corners = [(a * u + c * v + e, b * u + d * v + f) for u in (0, 1) for v in (0, 1)]
         xs, ys = sorted(p[0] for p in corners), sorted(p[1] for p in corners)
         assert (xs[0], xs[-1], ys[0], ys[-1]) == (10, 110, 20, 70)
+
+
+def test_natural_sort_matches_explorer():
+    names = ["img10.jpg", "img2.jpg", "IMG1.png", "img2 (1).jpg", "a.jpg"]
+    assert sorted(names, key=E.natural_key) == ["a.jpg", "IMG1.png", "img2 (1).jpg", "img2.jpg", "img10.jpg"]
